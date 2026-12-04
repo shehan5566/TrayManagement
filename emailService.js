@@ -291,12 +291,21 @@ class EmailService {
             };
             const branchStockChartUrl = 'https://quickchart.io/chart?w=300&h=290&bkg=white&c=' + encodeURIComponent(JSON.stringify(chartConfig));
 
+            let chartPngBuffer = null;
+            try {
+                const chartResp = await fetch(branchStockChartUrl);
+                if (chartResp.ok) {
+                    chartPngBuffer = Buffer.from(await chartResp.arrayBuffer());
+                }
+            } catch (chartErr) {
+                console.warn('[EMAIL] Could not pre-fetch pie chart PNG:', chartErr.message);
+            }
+            const chartImgSrc = chartPngBuffer ? 'cid:branchStockChart' : branchStockChartUrl;
+
             const branchSummaryListRowsHtml = allLocations.map((loc, idx) => `
                 <tr style="border-bottom: 1px solid #f1f5f9; background: ${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
-                    <td style="padding: 8px 12px; font-weight: 600; color: #174e3e; font-size: 12.5px;">${loc.name}</td>
-                    <td style="padding: 8px 12px; text-align: right;">
-                        <span style="display: inline-block; background: #ffc300; color: #1f2937; border-radius: 12px; padding: 2px 10px; font-weight: 700; font-size: 12px;">${(loc.totalBranchStock || 0).toLocaleString()}</span>
-                    </td>
+                    <td style="padding: 8px 12px; font-weight: 600; color: #1f2937; font-size: 12.5px;">${loc.name}</td>
+                    <td style="padding: 8px 12px; text-align: right; font-weight: 700; color: #174e3e; font-size: 13px;">${(loc.totalBranchStock || 0).toLocaleString()}</td>
                 </tr>
             `).join('');
 
@@ -351,22 +360,16 @@ class EmailService {
                                     <table style="width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #ffffff;">
                                         <tr style="background: #174e3e;">
                                             <td style="padding: 10px 12px; font-weight: 800; color: #ffffff; font-size: 12.5px; letter-spacing: 0.3px;">NET TRAY BALANCE</td>
-                                            <td style="padding: 10px 12px; text-align: right;">
-                                                <span style="display: inline-block; background: #ffc300; color: #1f2937; border-radius: 12px; padding: 2px 10px; font-weight: 800; font-size: 12.5px;">${netTrayBalance.toLocaleString()}</span>
-                                            </td>
+                                            <td style="padding: 10px 12px; text-align: right; font-weight: 800; color: #ffffff; font-size: 13.5px;">${netTrayBalance.toLocaleString()}</td>
                                         </tr>
                                         ${branchSummaryListRowsHtml}
                                         <tr style="border-top: 1px solid #fee2e2; background: #fef2f2;">
                                             <td style="padding: 9px 12px; font-weight: 700; color: #dc2626; font-size: 12.5px;">STOCK SHORTAGE</td>
-                                            <td style="padding: 9px 12px; text-align: right;">
-                                                <span style="display: inline-block; background: #dc2626; color: #ffffff; border-radius: 12px; padding: 2px 10px; font-weight: 700; font-size: 12px;">${totalShortage.toLocaleString()}</span>
-                                            </td>
+                                            <td style="padding: 9px 12px; text-align: right; font-weight: 700; color: #dc2626; font-size: 13px;">${totalShortage.toLocaleString()}</td>
                                         </tr>
                                         <tr style="border-top: 1px solid #fef3c7; background: #fffbeb;">
                                             <td style="padding: 9px 12px; font-weight: 700; color: #d97706; font-size: 12.5px;">DAMAGES</td>
-                                            <td style="padding: 9px 12px; text-align: right;">
-                                                <span style="display: inline-block; background: #d97706; color: #ffffff; border-radius: 12px; padding: 2px 10px; font-weight: 700; font-size: 12px;">${totalDamagedAllTime.toLocaleString()}</span>
-                                            </td>
+                                            <td style="padding: 9px 12px; text-align: right; font-weight: 700; color: #d97706; font-size: 13px;">${totalDamagedAllTime.toLocaleString()}</td>
                                         </tr>
                                     </table>
                                 </td>
@@ -377,7 +380,7 @@ class EmailService {
                                         <div style="font-size: 13px; font-weight: 700; color: #174e3e; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;">
                                             Branch Stock Allocation
                                         </div>
-                                        <img src="${branchStockChartUrl}" alt="Branch Stock Allocation" width="275" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />
+                                        <img src="${chartImgSrc}" alt="Branch Stock Allocation" width="275" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />
                                     </div>
                                 </td>
                             </tr>
@@ -472,8 +475,31 @@ class EmailService {
                 });
             }
 
-            // Check for HTTPS Webhook (Bypasses Render cloud SMTP port blocking)
+            if (chartPngBuffer) {
+                mailOptions.attachments.push({
+                    filename: 'branch-stock-allocation.png',
+                    content: chartPngBuffer,
+                    cid: 'branchStockChart',
+                    contentDisposition: 'inline'
+                });
+            }
+
+            // Try SMTP first when inline CID chart image is attached (ensures Outlook/desktop clients show the chart without blocking external URLs)
             const webhookUrl = process.env.EMAIL_WEBHOOK_URL;
+            if (chartPngBuffer) {
+                try {
+                    const info = await this.sendMailWithFallback(mailOptions);
+                    console.log(`[EMAIL] Comprehensive report sent successfully via SMTP to ${receiver}: ${info.messageId}`);
+                    return true;
+                } catch (smtpErr) {
+                    console.warn('[EMAIL] Direct SMTP delivery failed, checking HTTPS Webhook fallback:', smtpErr.message);
+                    if (!webhookUrl || !webhookUrl.trim().startsWith('http')) {
+                        throw smtpErr;
+                    }
+                }
+            }
+
+            // Check for HTTPS Webhook (Bypasses Render cloud SMTP port blocking)
             if (webhookUrl && webhookUrl.trim().startsWith('http')) {
                 console.log('[EMAIL] Dispatching email via Google Apps Script HTTPS Webhook (Port 443)...');
                 const webhookAttachments = [];
@@ -492,13 +518,14 @@ class EmailService {
                     });
                 }
 
+                const webhookHtml = htmlContent.replace(/cid:branchStockChart/g, branchStockChartUrl);
                 const resp = await fetch(webhookUrl.trim(), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         to: receiver,
                         subject: mailOptions.subject,
-                        htmlBody: htmlContent,
+                        htmlBody: webhookHtml,
                         senderName: companyName,
                         attachments: webhookAttachments
                     })
