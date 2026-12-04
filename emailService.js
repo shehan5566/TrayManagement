@@ -55,12 +55,14 @@ class EmailService {
         try {
             let dbEmails = null;
             let companyName = 'NELNA AGRI DEVELOPMENT (PVT) LTD';
+            let netTrayBalance = 0;
             try {
                 const SystemSettingModel = mongoose.model('SystemSetting');
                 const setting = await SystemSettingModel.findById('global_config');
                 if (setting) {
                     if (setting.emailReceiver) dbEmails = setting.emailReceiver;
                     if (setting.companyName) companyName = setting.companyName;
+                    if (setting.netTrayBalance !== undefined) netTrayBalance = setting.netTrayBalance;
                 }
             } catch (sysErr) {
                 console.error('[EMAIL] Could not read SystemSetting:', sysErr);
@@ -120,7 +122,15 @@ class EmailService {
 
             // 3. Fetch all branches / locations and their current stock
             const allLocations = await LocationModel.find({}).lean();
-            allLocations.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+            allLocations.sort((a, b) => {
+                const aId = String(a._id || a.id);
+                const bId = String(b._id || b.id);
+                const aIsHead = aId === 'main' || (a.name && (a.name.toUpperCase().includes('HEAD OFFICE') || a.name.toUpperCase().includes('KADUWELA')));
+                const bIsHead = bId === 'main' || (b.name && (b.name.toUpperCase().includes('HEAD OFFICE') || b.name.toUpperCase().includes('KADUWELA')));
+                if (aIsHead && !bIsHead) return -1;
+                if (!aIsHead && bIsHead) return 1;
+                return (a.name || '').localeCompare(b.name || '');
+            });
             const totalBranchStock = allLocations.reduce((sum, l) => sum + (l.currentStock || 0), 0);
 
             // 4. Fetch damaged / lost tray logs
@@ -240,6 +250,56 @@ class EmailService {
             
             excelBuffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 
+            // Calculate Dashboard-aligned Total Branch Stock (Warehouse + Customer Balance), Shortage & Pie Chart
+            let totalAllBranchStock = 0;
+            allLocations.forEach(loc => {
+                const locId = String(loc._id || loc.id);
+                const branchCustBalance = allCustomers
+                    .filter(c => String(c.locationId || 'main') === locId)
+                    .reduce((sum, c) => sum + (c.currentBalance || 0), 0);
+                loc.customerBalance = branchCustBalance;
+                loc.totalBranchStock = (loc.currentStock || 0) + branchCustBalance;
+                totalAllBranchStock += loc.totalBranchStock;
+            });
+
+            const totalShortage = Math.max(0, netTrayBalance - totalAllBranchStock - totalDamagedAllTime);
+
+            const pieColors = ['#174e3e', '#ffc300', '#2c6e49', '#f59e0b', '#0f3025', '#10b981', '#d97706', '#38b000'];
+            const chartConfig = {
+                type: 'doughnut',
+                data: {
+                    labels: allLocations.map(l => l.name),
+                    datasets: [{
+                        data: allLocations.map(l => l.totalBranchStock || 0),
+                        backgroundColor: allLocations.map((_, i) => pieColors[i % pieColors.length]),
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    cutoutPercentage: 62,
+                    legend: {
+                        display: true,
+                        position: 'bottom',
+                        labels: {
+                            fontSize: 10,
+                            boxWidth: 10,
+                            padding: 8
+                        }
+                    }
+                }
+            };
+            const branchStockChartUrl = 'https://quickchart.io/chart?w=300&h=290&bkg=white&c=' + encodeURIComponent(JSON.stringify(chartConfig));
+
+            const branchSummaryListRowsHtml = allLocations.map((loc, idx) => `
+                <tr style="border-bottom: 1px solid #f1f5f9; background: ${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+                    <td style="padding: 8px 12px; font-weight: 600; color: #174e3e; font-size: 12.5px;">${loc.name}</td>
+                    <td style="padding: 8px 12px; text-align: right;">
+                        <span style="display: inline-block; background: #ffc300; color: #1f2937; border-radius: 12px; padding: 2px 10px; font-weight: 700; font-size: 12px;">${(loc.totalBranchStock || 0).toLocaleString()}</span>
+                    </td>
+                </tr>
+            `).join('');
+
             // Build HTML Email
             const branchRowsHtml = allLocations.map((loc, idx) => `
                 <tr style="border-bottom: 1px solid #e5e7eb; background: ${idx % 2 === 0 ? '#ffffff' : '#f9fafb'};">
@@ -279,38 +339,46 @@ class EmailService {
                     
                     <div style="padding: 24px;">
 
-                        <!-- Key Operational Metrics Grid -->
+                        <!-- Dashboard Inventory Overview & Branch Stock Allocation Pie Chart -->
                         <h3 style="margin: 0 0 12px 0; font-size: 15px; font-weight: 700; color: #111827; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #174e3e; padding-bottom: 6px;">
-                            Operational Activity Summary
+                            Company Tray Balance & Branch Stock Allocation
                         </h3>
 
-                        <table style="width: 100%; border-collapse: separate; border-spacing: 10px; margin-bottom: 20px;">
+                        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
                             <tr>
-                                <td style="width: 50%; background: #fff7ed; border-left: 4px solid #ea580c; border-radius: 8px; padding: 14px 16px;">
-                                    <div style="font-size: 11.5px; font-weight: 700; color: #9a3412; text-transform: uppercase;">Total Trays Issued (OUT)</div>
-                                    <div style="font-size: 24px; font-weight: 800; color: #ea580c; margin-top: 4px;">${traysOut.toLocaleString()} <span style="font-size: 13px; font-weight: 600;">Trays</span></div>
-                                    <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">Dispatched to customers</div>
+                                <!-- Left: Dashboard Branch Stocks List -->
+                                <td style="width: 52%; vertical-align: top; padding-right: 10px;">
+                                    <table style="width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #ffffff;">
+                                        <tr style="background: #174e3e;">
+                                            <td style="padding: 10px 12px; font-weight: 800; color: #ffffff; font-size: 12.5px; letter-spacing: 0.3px;">NET TRAY BALANCE</td>
+                                            <td style="padding: 10px 12px; text-align: right;">
+                                                <span style="display: inline-block; background: #ffc300; color: #1f2937; border-radius: 12px; padding: 2px 10px; font-weight: 800; font-size: 12.5px;">${netTrayBalance.toLocaleString()}</span>
+                                            </td>
+                                        </tr>
+                                        ${branchSummaryListRowsHtml}
+                                        <tr style="border-top: 1px solid #fee2e2; background: #fef2f2;">
+                                            <td style="padding: 9px 12px; font-weight: 700; color: #dc2626; font-size: 12.5px;">STOCK SHORTAGE</td>
+                                            <td style="padding: 9px 12px; text-align: right;">
+                                                <span style="display: inline-block; background: #dc2626; color: #ffffff; border-radius: 12px; padding: 2px 10px; font-weight: 700; font-size: 12px;">${totalShortage.toLocaleString()}</span>
+                                            </td>
+                                        </tr>
+                                        <tr style="border-top: 1px solid #fef3c7; background: #fffbeb;">
+                                            <td style="padding: 9px 12px; font-weight: 700; color: #d97706; font-size: 12.5px;">DAMAGES</td>
+                                            <td style="padding: 9px 12px; text-align: right;">
+                                                <span style="display: inline-block; background: #d97706; color: #ffffff; border-radius: 12px; padding: 2px 10px; font-weight: 700; font-size: 12px;">${totalDamagedAllTime.toLocaleString()}</span>
+                                            </td>
+                                        </tr>
+                                    </table>
                                 </td>
-                                <td style="width: 50%; background: #f0fdf4; border-left: 4px solid #16a34a; border-radius: 8px; padding: 14px 16px;">
-                                    <div style="font-size: 11.5px; font-weight: 700; color: #166534; text-transform: uppercase;">Total Trays Returned (IN)</div>
-                                    <div style="font-size: 24px; font-weight: 800; color: #16a34a; margin-top: 4px;">${traysIn.toLocaleString()} <span style="font-size: 13px; font-weight: 600;">Trays</span></div>
-                                    <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">Recovered from customers</div>
-                                </td>
-                            </tr>
-                            <tr>
-                                <td style="width: 50%; background: #eff6ff; border-left: 4px solid #2563eb; border-radius: 8px; padding: 14px 16px;">
-                                    <div style="font-size: 11.5px; font-weight: 700; color: #1e40af; text-transform: uppercase;">Net Circulation Balance</div>
-                                    <div style="font-size: 24px; font-weight: 800; color: #2563eb; margin-top: 4px;">
-                                        ${netTrayDifference > 0 ? '+' + netTrayDifference.toLocaleString() : netTrayDifference.toLocaleString()} <span style="font-size: 13px; font-weight: 600;">Trays</span>
+
+                                <!-- Right: Branch Stock Allocation Pie Chart -->
+                                <td style="width: 48%; vertical-align: top; padding-left: 8px;">
+                                    <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; background: #ffffff; text-align: center;">
+                                        <div style="font-size: 13px; font-weight: 700; color: #174e3e; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;">
+                                            Branch Stock Allocation
+                                        </div>
+                                        <img src="${branchStockChartUrl}" alt="Branch Stock Allocation" width="275" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />
                                     </div>
-                                    <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">
-                                        ${netTrayDifference > 0 ? 'Net Outflow (Issued > Returned)' : (netTrayDifference < 0 ? 'Net Inflow (Recovered > Issued)' : 'Balanced')}
-                                    </div>
-                                </td>
-                                <td style="width: 50%; background: #fef2f2; border-left: 4px solid #dc2626; border-radius: 8px; padding: 14px 16px;">
-                                    <div style="font-size: 11.5px; font-weight: 700; color: #991b1b; text-transform: uppercase;">Damaged / Lost Trays</div>
-                                    <div style="font-size: 24px; font-weight: 800; color: #dc2626; margin-top: 4px;">${totalDamagedInPeriod.toLocaleString()} <span style="font-size: 13px; font-weight: 600;">Trays</span></div>
-                                    <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">All-time recorded: ${totalDamagedAllTime.toLocaleString()} Trays</div>
                                 </td>
                             </tr>
                         </table>
