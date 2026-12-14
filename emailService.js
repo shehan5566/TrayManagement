@@ -2,7 +2,7 @@ const nodemailer = require('nodemailer');
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
-const xlsx = require('xlsx');
+const PDFDocument = require('pdfkit');
 const dns = require('dns');
 
 // Force IPv4 first for DNS lookup to prevent ENETUNREACH on platforms without IPv6 routing
@@ -49,6 +49,164 @@ class EmailService {
             console.error(`[EMAIL] Port 587 fallback also failed: ${err587.message}`);
             throw new Error(`SMTP delivery failed on both ports 465 & 587. (465: ${lastErr ? lastErr.message : 'failed'}, 587: ${err587.message})`);
         }
+    }
+
+    async generateCustomerBalanceSummaryPDF(customerBalances, companyName, startYmd, endYmd) {
+        return new Promise((resolve, reject) => {
+            try {
+                const doc = new PDFDocument({
+                    size: 'A4',
+                    layout: 'landscape',
+                    margin: 28,
+                    bufferPages: true
+                });
+
+                const chunks = [];
+                doc.on('data', chunk => chunks.push(chunk));
+                doc.on('end', () => resolve(Buffer.concat(chunks)));
+                doc.on('error', err => reject(err));
+
+                const startX = 28;
+                const pageWidth = doc.page.width - 56; // ~785.89pt
+                const pageBottom = doc.page.height - 32;
+
+                const cols = [
+                    { header: 'Customer Name', width: 148, align: 'left', boldBody: true },
+                    { header: 'Phone', width: 68, align: 'left', boldBody: false },
+                    { header: 'Opening\nBalance', width: 50, align: 'right', boldBody: false },
+                    { header: 'Total Issued\n(Out)', width: 54, align: 'right', boldBody: false },
+                    { header: 'Total Returned\n(In)', width: 56, align: 'right', boldBody: false },
+                    { header: 'Closing\nBalance', width: 52, align: 'right', boldBody: true },
+                    { header: 'Initial Deposit\n(Rs.)', width: 72, align: 'right', boldBody: false },
+                    { header: 'Deposit Coll.\n(Rs.)', width: 68, align: 'right', boldBody: false },
+                    { header: 'Deposit Ref.\n(Rs.)', width: 68, align: 'right', boldBody: false },
+                    { header: 'Refundable\nOutst. (Rs.)', width: 75, align: 'right', boldBody: false },
+                    { header: 'Pending Dep.\n(Rs.)', width: 74, align: 'right', boldBody: false }
+                ];
+
+                // Report Header (Page 1)
+                doc.font('Helvetica-Bold').fontSize(15).fillColor('#1b5e20')
+                    .text((companyName || 'NELNA AGRI DEVELOPMENT (PVT) LTD').toUpperCase(), startX, 24, { width: pageWidth, align: 'center' });
+                doc.font('Helvetica').fontSize(8.5).fillColor('#475569')
+                    .text('No. 558, Avissawella Road, Ihala Bomiriya, Kaduwela | Tel: 0112054212 | 0761391535', startX, 43, { width: pageWidth, align: 'center' });
+                doc.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a')
+                    .text(`Customer Tray Balance Summary (${startYmd} to ${endYmd})`, startX, 60, { width: pageWidth, align: 'center' });
+
+                const generatedStr = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Colombo' });
+                doc.font('Helvetica').fontSize(8).fillColor('#64748b')
+                    .text(`Generated on: ${generatedStr}`, startX, 76, { width: pageWidth, align: 'center' });
+
+                let y = 94;
+                const headerHeight = 26;
+
+                const drawTableHeader = (currY) => {
+                    let x = startX;
+                    cols.forEach(col => {
+                        doc.rect(x, currY, col.width, headerHeight).fillAndStroke('#1b5e20', '#cbd5e1');
+                        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff')
+                            .text(col.header, x + 4, currY + 4, { width: col.width - 8, align: col.align });
+                        x += col.width;
+                    });
+                    return currY + headerHeight;
+                };
+
+                y = drawTableHeader(y);
+
+                let totalInitial = 0;
+                let totalOut = 0;
+                let totalIn = 0;
+                let totalCurrent = 0;
+                let totalInitialDep = 0;
+                let totalDepColl = 0;
+                let totalDepRef = 0;
+                let totalDepOut = 0;
+                let totalPendingDep = 0;
+
+                customerBalances.forEach((cb, idx) => {
+                    totalInitial += (cb.initialBalance || 0);
+                    totalOut += (cb.totalOut || 0);
+                    totalIn += (cb.totalIn || 0);
+                    totalCurrent += (cb.currentBalance || 0);
+                    totalInitialDep += (cb.initialDeposit || 0);
+                    totalDepColl += (cb.depositCollected || 0);
+                    totalDepRef += (cb.depositRefunded || 0);
+                    totalDepOut += (cb.depositOutstanding || 0);
+                    totalPendingDep += (cb.pendingDeposit || 0);
+
+                    const rowValues = [
+                        cb.name || '-',
+                        cb.phone || '-',
+                        String(cb.initialBalance || 0),
+                        String(cb.totalOut || 0),
+                        String(cb.totalIn || 0),
+                        String(cb.currentBalance || 0),
+                        (cb.initialDeposit || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 }),
+                        (cb.depositCollected || 0).toLocaleString(),
+                        (cb.depositRefunded || 0).toLocaleString(),
+                        (cb.depositOutstanding || 0).toLocaleString(),
+                        (cb.pendingDeposit || 0).toLocaleString()
+                    ];
+
+                    doc.font('Helvetica-Bold').fontSize(8);
+                    const nameHeight = doc.heightOfString(rowValues[0], { width: cols[0].width - 8 });
+                    const rowHeight = Math.max(18, nameHeight + 8);
+
+                    if (y + rowHeight > pageBottom) {
+                        doc.addPage({ size: 'A4', layout: 'landscape', margin: 28 });
+                        y = 28;
+                        y = drawTableHeader(y);
+                    }
+
+                    const fillBg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
+                    let x = startX;
+                    cols.forEach((col, cIdx) => {
+                        doc.rect(x, y, col.width, rowHeight).fillAndStroke(fillBg, '#cbd5e1');
+                        doc.font(col.boldBody ? 'Helvetica-Bold' : 'Helvetica').fontSize(8).fillColor('#000000')
+                            .text(rowValues[cIdx], x + 4, y + 5, { width: col.width - 8, align: col.align });
+                        x += col.width;
+                    });
+                    y += rowHeight;
+                });
+
+                // Final Page Only: OUTSTANDING TRAY BALANCE footer row
+                const footerHeight = 22;
+                if (y + footerHeight > pageBottom) {
+                    doc.addPage({ size: 'A4', layout: 'landscape', margin: 28 });
+                    y = 28;
+                    y = drawTableHeader(y);
+                }
+
+                const labelSpanWidth = cols[0].width + cols[1].width;
+                doc.rect(startX, y, labelSpanWidth, footerHeight).fillAndStroke('#f8fafc', '#cbd5e1');
+                doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#000000')
+                    .text('OUTSTANDING TRAY BALANCE:', startX + 4, y + 6, { width: labelSpanWidth - 8, align: 'right' });
+
+                const footerValues = [
+                    String(totalInitial),
+                    String(totalOut),
+                    String(totalIn),
+                    String(totalCurrent),
+                    totalInitialDep.toLocaleString('en-LK', { minimumFractionDigits: 2 }),
+                    totalDepColl.toLocaleString(),
+                    totalDepRef.toLocaleString(),
+                    totalDepOut.toLocaleString(),
+                    totalPendingDep.toLocaleString()
+                ];
+
+                let fx = startX + labelSpanWidth;
+                footerValues.forEach((val, fIdx) => {
+                    const col = cols[fIdx + 2];
+                    doc.rect(fx, y, col.width, footerHeight).fillAndStroke('#f8fafc', '#cbd5e1');
+                    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#000000')
+                        .text(val, fx + 4, y + 6, { width: col.width - 8, align: 'right' });
+                    fx += col.width;
+                });
+
+                doc.end();
+            } catch (err) {
+                reject(err);
+            }
+        });
     }
 
     async sendWeeklyReport(backupResult, overrideEmails = null, customStartDate = null, customEndDate = null) {
@@ -271,28 +429,12 @@ class EmailService {
                 .sort((a, b) => (b.currentBalance || 0) - (a.currentBalance || 0))
                 .slice(0, 10);
 
-            // 6. Branch Stocks Excel sheet data
-            const excelDataBranches = allLocations.map(l => ({
-                'Branch Name': l.name,
-                'Code': l.code || '-',
-                'Current Stock (Trays)': l.currentStock || 0
-            }));
-
-            const workbook = xlsx.utils.book_new();
-            const wsTransactions = xlsx.utils.json_to_sheet(excelDataTransactions);
-            xlsx.utils.book_append_sheet(workbook, wsTransactions, 'Transactions');
-            
-            if (excelDataCustomers.length > 0) {
-                const wsCustomers = xlsx.utils.json_to_sheet(excelDataCustomers);
-                xlsx.utils.book_append_sheet(workbook, wsCustomers, 'Customer Balances');
-            }
-
-            if (excelDataBranches.length > 0) {
-                const wsBranches = xlsx.utils.json_to_sheet(excelDataBranches);
-                xlsx.utils.book_append_sheet(workbook, wsBranches, 'Branch Stocks');
-            }
-            
-            excelBuffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+            // 6. Generate Customer Tray Balance Summary PDF
+            const startYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(startDate);
+            const endYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(endDate);
+            const periodCustomerBalances = await Customer.getAggregatedCustomerBalances(startYmd, endYmd, null);
+            const customerBalancePdfBuffer = await this.generateCustomerBalanceSummaryPDF(periodCustomerBalances, companyName, startYmd, endYmd);
+            const pdfFilename = `Customer_Tray_Balance_Summary_${startYmd}_to_${endYmd}.pdf`;
 
             // Calculate Dashboard-aligned Total Branch Stock (Warehouse + Customer Balance), Shortage & Pie Chart
             let totalAllBranchStock = 0;
@@ -516,7 +658,7 @@ class EmailService {
                         </div>
 
                         <p style="font-size: 12.5px; color: #6b7280; margin: 16px 0 0 0;">
-                            <strong>Attached Documents:</strong> Full system JSON database backup (${backupResult.filename}) and complete Excel workbook with detailed transaction logs and customer balances.
+                            <strong>Attached Documents:</strong> Full system JSON database backup (${backupResult.filename}) and Customer Tray Balance Summary PDF report (${pdfFilename}).
                         </p>
 
                         <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;">
@@ -542,10 +684,11 @@ class EmailService {
                 ]
             };
 
-            if (excelBuffer) {
+            if (customerBalancePdfBuffer) {
                 mailOptions.attachments.push({
-                    filename: `Nelna_Executive_Summary_${startDate.toISOString().split('T')[0]}_to_${endDate.toISOString().split('T')[0]}.xlsx`,
-                    content: excelBuffer
+                    filename: pdfFilename,
+                    content: customerBalancePdfBuffer,
+                    contentType: 'application/pdf'
                 });
             }
 
@@ -584,11 +727,11 @@ class EmailService {
                         base64: fs.readFileSync(backupResult.filepath).toString('base64')
                     });
                 }
-                if (excelBuffer) {
+                if (customerBalancePdfBuffer) {
                     webhookAttachments.push({
-                        filename: `Nelna_Executive_Summary_${startDate.toISOString().split('T')[0]}_to_${endDate.toISOString().split('T')[0]}.xlsx`,
-                        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                        base64: excelBuffer.toString('base64')
+                        filename: pdfFilename,
+                        mimeType: 'application/pdf',
+                        base64: customerBalancePdfBuffer.toString('base64')
                     });
                 }
 
