@@ -195,8 +195,12 @@ class EmailService {
                 });
             }
             
-            // 5. Get Customer Balances and Top 10 Outstanding Customers
-            const allCustomers = await CustomerModel.find({}).lean();
+            // 5. Get Customer Balances, Deposit Totals and Top 10 Outstanding Customers
+            const { Customer } = require('./db');
+            const [allCustomers, aggregatedBalances] = await Promise.all([
+                CustomerModel.find({}).lean(),
+                Customer.getAggregatedCustomerBalances(null, null, null)
+            ]);
             
             const lastTxPerCustomer = await TransactionModel.aggregate([
                 { $sort: { date: -1 } },
@@ -205,6 +209,15 @@ class EmailService {
             const lastReceiptMap = {};
             lastTxPerCustomer.forEach(tx => {
                 lastReceiptMap[tx._id] = tx.lastReceiptNo;
+            });
+
+            const balanceStatsMap = {};
+            let totalDepositBalance = 0;
+            let totalPendingDepositBalance = 0;
+            aggregatedBalances.forEach(cb => {
+                balanceStatsMap[String(cb.id)] = cb;
+                totalDepositBalance += (cb.depositOutstanding || 0);
+                totalPendingDepositBalance += (cb.pendingDeposit || 0);
             });
 
             let totalOutstandingTrays = 0;
@@ -221,9 +234,13 @@ class EmailService {
                 };
             });
 
-            // Top 10 Customers with highest outstanding trays
+            // Top 10 Customers with highest outstanding trays (with Pending Deposit)
             const topOutstandingCustomers = [...allCustomers]
                 .filter(c => (c.currentBalance || 0) > 0)
+                .map(c => ({
+                    ...c,
+                    pendingDeposit: (balanceStatsMap[String(c._id)] && balanceStatsMap[String(c._id)].pendingDeposit) || 0
+                }))
                 .sort((a, b) => (b.currentBalance || 0) - (a.currentBalance || 0))
                 .slice(0, 10);
 
@@ -323,10 +340,11 @@ class EmailService {
                     <td style="padding: 9px 12px; font-weight: 600; color: #1f2937;">${c.name}</td>
                     <td style="padding: 9px 12px; color: #4b5563; font-size: 12.5px;">${c.phone || '-'}</td>
                     <td style="padding: 9px 12px; text-align: right; font-weight: 700; color: #dc2626; font-size: 13.5px;">${(c.currentBalance || 0).toLocaleString()} Trays</td>
+                    <td style="padding: 9px 12px; text-align: right; font-weight: 700; color: #b45309; font-size: 13px;">Rs. ${(c.pendingDeposit || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}</td>
                 </tr>
             `).join('') : `
                 <tr>
-                    <td colspan="4" style="text-align: center; padding: 18px; color: #9ca3af;">No customers currently hold pending trays.</td>
+                    <td colspan="5" style="text-align: center; padding: 18px; color: #9ca3af;">No customers currently hold pending trays.</td>
                 </tr>
             `;
 
@@ -386,8 +404,26 @@ class EmailService {
                             </tr>
                         </table>
 
+                        <!-- Customer Totals Summary Above Top 10 Table -->
+                        <table style="width: 100%; border-collapse: separate; border-spacing: 8px 0; margin: 22px -8px 14px -8px;">
+                            <tr>
+                                <td style="width: 33.33%; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 12px; text-align: center;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #991b1b; text-transform: uppercase;">Total Customer Tray Balance</div>
+                                    <div style="font-size: 16px; font-weight: 800; color: #dc2626; margin-top: 3px;">${totalOutstandingTrays.toLocaleString()} Trays</div>
+                                </td>
+                                <td style="width: 33.33%; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px; text-align: center;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #166534; text-transform: uppercase;">Total Deposit Balance</div>
+                                    <div style="font-size: 15px; font-weight: 800; color: #15803d; margin-top: 3px;">Rs. ${totalDepositBalance.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</div>
+                                </td>
+                                <td style="width: 33.33%; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 12px; text-align: center;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #92400e; text-transform: uppercase;">Total Pending Deposit</div>
+                                    <div style="font-size: 15px; font-weight: 800; color: #b45309; margin-top: 3px;">Rs. ${totalPendingDepositBalance.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</div>
+                                </td>
+                            </tr>
+                        </table>
+
                         <!-- Top 10 Outstanding Customers -->
-                        <h3 style="margin: 28px 0 12px 0; font-size: 15px; font-weight: 700; color: #111827; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #dc2626; padding-bottom: 6px;">
+                        <h3 style="margin: 12px 0 12px 0; font-size: 15px; font-weight: 700; color: #111827; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #dc2626; padding-bottom: 6px;">
                             Top 10 Customers with Highest Outstanding Trays
                         </h3>
 
@@ -398,6 +434,7 @@ class EmailService {
                                     <th style="padding: 10px 12px; text-align: left;">Customer Name</th>
                                     <th style="padding: 10px 12px; text-align: left;">Phone</th>
                                     <th style="padding: 10px 12px; text-align: right;">Pending Trays</th>
+                                    <th style="padding: 10px 12px; text-align: right;">Pending Deposit (Rs.)</th>
                                 </tr>
                             </thead>
                             <tbody>
