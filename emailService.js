@@ -195,12 +195,39 @@ class EmailService {
                 });
             }
             
-            // 5. Get Customer Balances, Deposit Totals and Top 10 Outstanding Customers
-            const { Customer } = require('./db');
-            const [allCustomers, aggregatedBalances] = await Promise.all([
+            // 5. Get Customer Balances, Deposit Totals, Operational Totals and Top 10 Outstanding Customers
+            const { Customer, StockTransferModel, LorryTripModel } = require('./db');
+            const [allCustomers, aggregatedBalances, allTransfers, allTrips, txTotalsAgg] = await Promise.all([
                 CustomerModel.find({}).lean(),
-                Customer.getAggregatedCustomerBalances(null, null, null)
+                Customer.getAggregatedCustomerBalances(null, null, null),
+                StockTransferModel.find({ isDeleted: { $ne: true } }, 'dispatchedQty receivedQty status').lean(),
+                LorryTripModel.find({ isDeleted: { $ne: true } }, 'loadedQty actualUnloadedQty status').lean(),
+                TransactionModel.aggregate([
+                    { $match: { isDeleted: { $ne: true } } },
+                    { $group: { _id: "$type", total: { $sum: "$count" } } }
+                ])
             ]);
+
+            let totalTransferQty = 0;
+            let totalGRNQty = 0;
+            allTransfers.forEach(t => {
+                totalTransferQty += (t.dispatchedQty || 0);
+                if (t.status === 'ACCEPTED') totalGRNQty += (t.receivedQty || 0);
+            });
+
+            let totalTraysIssuedAll = 0;
+            let totalTraysReturnedAll = 0;
+            txTotalsAgg.forEach(row => {
+                if (row._id === 'OUT') totalTraysIssuedAll = row.total || 0;
+                if (row._id === 'IN') totalTraysReturnedAll = row.total || 0;
+            });
+
+            let totalLoadingQty = 0;
+            let totalUnloadingQty = 0;
+            allTrips.forEach(tr => {
+                if (tr.status !== 'CANCELLED') totalLoadingQty += (tr.loadedQty || 0);
+                if (tr.status === 'COMPLETED') totalUnloadingQty += (tr.actualUnloadedQty || 0);
+            });
             
             const lastTxPerCustomer = await TransactionModel.aggregate([
                 { $sort: { date: -1 } },
@@ -440,6 +467,42 @@ class EmailService {
                             <tbody>
                                 ${topCustomerRowsHtml}
                             </tbody>
+                        </table>
+
+                        <!-- Operational Movement Totals -->
+                        <h3 style="margin: 22px 0 12px 0; font-size: 15px; font-weight: 700; color: #111827; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #174e3e; padding-bottom: 6px;">
+                            Operational Movement Summary
+                        </h3>
+
+                        <table style="width: 100%; border-collapse: separate; border-spacing: 8px; margin: 0 -8px 20px -8px;">
+                            <tr>
+                                <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #174e3e; border-radius: 8px; padding: 10px 12px;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Total Transfer Qty</div>
+                                    <div style="font-size: 18px; font-weight: 800; color: #174e3e; margin-top: 4px;">${totalTransferQty.toLocaleString()} <span style="font-size: 11.5px; font-weight: 600;">Trays</span></div>
+                                </td>
+                                <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #16a34a; border-radius: 8px; padding: 10px 12px;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Total GRN Qty</div>
+                                    <div style="font-size: 18px; font-weight: 800; color: #16a34a; margin-top: 4px;">${totalGRNQty.toLocaleString()} <span style="font-size: 11.5px; font-weight: 600;">Trays</span></div>
+                                </td>
+                                <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #ea580c; border-radius: 8px; padding: 10px 12px;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Total Trays Issued</div>
+                                    <div style="font-size: 18px; font-weight: 800; color: #ea580c; margin-top: 4px;">${totalTraysIssuedAll.toLocaleString()} <span style="font-size: 11.5px; font-weight: 600;">Trays</span></div>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #0d9488; border-radius: 8px; padding: 10px 12px;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Total Trays Returned</div>
+                                    <div style="font-size: 18px; font-weight: 800; color: #0d9488; margin-top: 4px;">${totalTraysReturnedAll.toLocaleString()} <span style="font-size: 11.5px; font-weight: 600;">Trays</span></div>
+                                </td>
+                                <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 8px; padding: 10px 12px;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Loading QTY</div>
+                                    <div style="font-size: 18px; font-weight: 800; color: #2563eb; margin-top: 4px;">${totalLoadingQty.toLocaleString()} <span style="font-size: 11.5px; font-weight: 600;">Trays</span></div>
+                                </td>
+                                <td style="width: 33.33%; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #7c3aed; border-radius: 8px; padding: 10px 12px;">
+                                    <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Unloading QTY</div>
+                                    <div style="font-size: 18px; font-weight: 800; color: #7c3aed; margin-top: 4px;">${totalUnloadingQty.toLocaleString()} <span style="font-size: 11.5px; font-weight: 600;">Trays</span></div>
+                                </td>
+                            </tr>
                         </table>
 
                         <!-- System Status & Backup Alert -->
