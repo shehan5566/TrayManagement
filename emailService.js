@@ -386,32 +386,6 @@ class EmailService {
                             </tr>
                         </table>
 
-                        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; font-size: 13px;">
-                            <span style="font-weight: 700; color: #334155;">Financial & Flow Highlights:</span>
-                            <span style="margin-left: 8px; color: #475569;">Net Deposit Cash Flow: <strong>Rs. ${totalDepositCollected.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong> | Total Transactions: <strong>${recentTransactions.length}</strong> | New Accounts: <strong>${newCustomers.length}</strong></span>
-                        </div>
-
-                        <!-- Branch Stock Breakdown -->
-                        <h3 style="margin: 24px 0 12px 0; font-size: 15px; font-weight: 700; color: #111827; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #174e3e; padding-bottom: 6px;">
-                            Branch Stock Breakdown (${allLocations.length} Locations)
-                        </h3>
-
-                        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; font-size: 13px;">
-                            <thead>
-                                <tr style="background: #174e3e; color: #ffffff;">
-                                    <th style="padding: 10px 12px; text-align: left; font-size: 12px; text-transform: uppercase;">Branch / Location</th>
-                                    <th style="padding: 10px 12px; text-align: right; font-size: 12px; text-transform: uppercase;">Real-Time Stock</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${branchRowsHtml}
-                                <tr style="background: #f3f4f6; border-top: 2px solid #d1d5db; font-weight: 800;">
-                                    <td style="padding: 11px 12px; color: #111827;">Total Warehouse Stock (All Locations)</td>
-                                    <td style="padding: 11px 12px; text-align: right; color: #174e3e; font-size: 15px;">${totalBranchStock.toLocaleString()} Trays</td>
-                                </tr>
-                            </tbody>
-                        </table>
-
                         <!-- Top 10 Outstanding Customers -->
                         <h3 style="margin: 28px 0 12px 0; font-size: 15px; font-weight: 700; color: #111827; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #dc2626; padding-bottom: 6px;">
                             Top 10 Customers with Highest Outstanding Trays
