@@ -78,28 +78,42 @@ async function restoreSessionFromDB() {
 /**
  * Backup local session files to MongoDB Atlas
  */
-function syncSessionToDB() {
-    if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-    saveDebounceTimer = setTimeout(async () => {
-        try {
-            if (mongoose.connection.readyState === 1 && fs.existsSync(SESSION_DIR)) {
-                const files = fs.readdirSync(SESSION_DIR);
-                for (const file of files) {
-                    const filePath = path.join(SESSION_DIR, file);
-                    if (fs.statSync(filePath).isFile()) {
-                        const content = fs.readFileSync(filePath, 'utf8');
-                        await WhatsAppSessionModel.findByIdAndUpdate(
-                            file,
-                            { data: content, updatedAt: new Date() },
-                            { upsert: true }
-                        );
-                    }
-                }
+async function flushSessionToDB() {
+    try {
+        if (mongoose.connection.readyState === 1 && fs.existsSync(SESSION_DIR)) {
+            const files = fs.readdirSync(SESSION_DIR).filter(f => {
+                const fp = path.join(SESSION_DIR, f);
+                return fs.statSync(fp).isFile();
+            });
+            for (const file of files) {
+                const content = fs.readFileSync(path.join(SESSION_DIR, file), 'utf8');
+                await WhatsAppSessionModel.findByIdAndUpdate(
+                    file,
+                    { data: content, updatedAt: new Date() },
+                    { upsert: true }
+                );
             }
-        } catch (err) {
-            console.warn('[WHATSAPP BOT] Note on session cloud sync:', err.message);
+            // Remove stale key files from MongoDB that were cleaned up locally
+            if (files.length > 0) {
+                await WhatsAppSessionModel.deleteMany({ _id: { $nin: files } });
+            }
         }
-    }, 2000);
+    } catch (err) {
+        console.warn('[WHATSAPP BOT] Note on session cloud sync:', err.message);
+    }
+}
+
+function syncSessionToDB(immediate = false) {
+    if (saveDebounceTimer) {
+        clearTimeout(saveDebounceTimer);
+        saveDebounceTimer = null;
+    }
+    if (immediate) {
+        return flushSessionToDB();
+    }
+    saveDebounceTimer = setTimeout(() => {
+        flushSessionToDB();
+    }, 500);
 }
 
 /**
@@ -178,9 +192,10 @@ async function initWhatsAppBot() {
             printQRInTerminal: false,
             browser: browserConfig,
             syncFullHistory: false,
+            markOnlineOnConnect: false,
             connectTimeoutMs: 60000,
             defaultQueryTimeoutMs: 60000,
-            keepAliveIntervalMs: 25000,
+            keepAliveIntervalMs: 20000,
             retryRequestDelayMs: 500,
             maxRetries: 5
         };
@@ -227,7 +242,7 @@ async function initWhatsAppBot() {
                 botState.lastConnectedAt = new Date();
                 botState.lastError = null;
                 console.log(`[WHATSAPP BOT] Connected successfully as ${botState.connectedPhone} (${botState.connectedName})`);
-                syncSessionToDB();
+                await syncSessionToDB(true);
             } else if (connection === 'close') {
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
                 const isLoggedOut = statusCode === DisconnectReason.loggedOut;
