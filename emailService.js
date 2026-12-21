@@ -84,19 +84,33 @@ class EmailService {
                     { header: 'Pending Dep.\n(Rs.)', width: 74, align: 'right', boldBody: false }
                 ];
 
-                // Report Header (Page 1)
+                // Report Header with Official Letterhead & Logo (Page 1)
+                const logoPath = path.join(__dirname, 'public', 'images', 'logo.png');
+                if (fs.existsSync(logoPath)) {
+                    try {
+                        doc.image(logoPath, startX + 8, 18, { fit: [66, 52], align: 'center', valign: 'center' });
+                    } catch (logoErr) {
+                        console.warn('[PDF] Could not embed Nelna logo:', logoErr.message);
+                    }
+                }
+
                 doc.font('Helvetica-Bold').fontSize(15).fillColor('#1b5e20')
-                    .text((companyName || 'NELNA AGRI DEVELOPMENT (PVT) LTD').toUpperCase(), startX, 24, { width: pageWidth, align: 'center' });
+                    .text((companyName || 'NELNA AGRI DEVELOPMENT (PVT) LTD').toUpperCase(), startX, 22, { width: pageWidth, align: 'center' });
                 doc.font('Helvetica').fontSize(8.5).fillColor('#475569')
-                    .text('No. 558, Avissawella Road, Ihala Bomiriya, Kaduwela | Tel: 0112054212 | 0761391535', startX, 43, { width: pageWidth, align: 'center' });
+                    .text('No. 558, Avissawella Road, Ihala Bomiriya, Kaduwela | Tel: 0112054212 | 0761391535', startX, 41, { width: pageWidth, align: 'center' });
+                doc.font('Helvetica').fontSize(8).fillColor('#64748b')
+                    .text('Tray Management System - Official Report', startX, 54, { width: pageWidth, align: 'center' });
+
+                doc.moveTo(startX, 72).lineTo(startX + pageWidth, 72).lineWidth(1.5).strokeColor('#1b5e20').stroke();
+
                 doc.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a')
-                    .text(`Customer Tray Balance Summary (${startYmd} to ${endYmd})`, startX, 60, { width: pageWidth, align: 'center' });
+                    .text(`Customer Tray Balance Summary (${startYmd} to ${endYmd})`, startX, 80, { width: pageWidth, align: 'center' });
 
                 const generatedStr = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Colombo' });
                 doc.font('Helvetica').fontSize(8).fillColor('#64748b')
-                    .text(`Generated on: ${generatedStr}`, startX, 76, { width: pageWidth, align: 'center' });
+                    .text(`Generated on: ${generatedStr}`, startX, 96, { width: pageWidth, align: 'center' });
 
-                let y = 94;
+                let y = 112;
                 const headerHeight = 26;
 
                 const drawTableHeader = (currY) => {
@@ -214,6 +228,7 @@ class EmailService {
             let dbEmails = null;
             let companyName = 'NELNA AGRI DEVELOPMENT (PVT) LTD';
             let netTrayBalance = 0;
+            let depositPerTray = 2000;
             try {
                 const SystemSettingModel = mongoose.model('SystemSetting');
                 const setting = await SystemSettingModel.findById('global_config');
@@ -221,6 +236,7 @@ class EmailService {
                     if (setting.emailReceiver) dbEmails = setting.emailReceiver;
                     if (setting.companyName) companyName = setting.companyName;
                     if (setting.netTrayBalance !== undefined) netTrayBalance = setting.netTrayBalance;
+                    if (setting.depositPerTray) depositPerTray = Number(setting.depositPerTray) || 2000;
                 }
             } catch (sysErr) {
                 console.error('[EMAIL] Could not read SystemSetting:', sysErr);
@@ -583,10 +599,12 @@ class EmailService {
                                 <td style="width: 33.33%; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px; text-align: center;">
                                     <div style="font-size: 11px; font-weight: 700; color: #166534; text-transform: uppercase;">Total Deposit Balance</div>
                                     <div style="font-size: 15px; font-weight: 800; color: #15803d; margin-top: 3px;">Rs. ${totalDepositBalance.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</div>
+                                    <div style="font-size: 11.5px; font-weight: 700; color: #166534; margin-top: 2px;">(${Math.round(totalDepositBalance / depositPerTray).toLocaleString()} Trays)</div>
                                 </td>
                                 <td style="width: 33.33%; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 12px; text-align: center;">
                                     <div style="font-size: 11px; font-weight: 700; color: #92400e; text-transform: uppercase;">Total Pending Deposit</div>
                                     <div style="font-size: 15px; font-weight: 800; color: #b45309; margin-top: 3px;">Rs. ${totalPendingDepositBalance.toLocaleString('en-LK', { minimumFractionDigits: 2 })}</div>
+                                    <div style="font-size: 11.5px; font-weight: 700; color: #92400e; margin-top: 2px;">(${Math.round(totalPendingDepositBalance / depositPerTray).toLocaleString()} Trays)</div>
                                 </td>
                             </tr>
                         </table>
