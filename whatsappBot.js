@@ -6,7 +6,7 @@ const mongoose = require('mongoose');
 const baileys = require('@whiskeysockets/baileys');
 
 const makeWASocket = baileys.makeWASocket || baileys.default;
-const { useMultiFileAuthState, DisconnectReason, Browsers } = baileys;
+const { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion } = baileys;
 
 const SESSION_DIR = path.join(__dirname, 'whatsapp_session');
 
@@ -28,6 +28,7 @@ let sock = null;
 let isInitializing = false;
 let reconnectTimer = null;
 let saveDebounceTimer = null;
+let consecutiveFailures = 0;
 
 const botState = {
     status: 'DISCONNECTED', // 'DISCONNECTED' | 'SCAN_QR' | 'CONNECTING' | 'CONNECTED'
@@ -158,7 +159,20 @@ async function initWhatsAppBot() {
 
         const browserConfig = Browsers && Browsers.windows ? Browsers.windows('Desktop') : ['Windows', 'Desktop', '10.0.22631'];
 
-        sock = makeWASocket({
+        let waVersion;
+        if (typeof fetchLatestBaileysVersion === 'function') {
+            try {
+                const verRes = await fetchLatestBaileysVersion();
+                if (verRes && verRes.version) {
+                    waVersion = verRes.version;
+                    console.log('[WHATSAPP BOT] Using latest WA Web version:', waVersion.join('.'));
+                }
+            } catch (verErr) {
+                console.warn('[WHATSAPP BOT] Could not fetch latest WA version, using built-in default:', verErr.message);
+            }
+        }
+
+        const socketConfig = {
             auth: state,
             logger,
             printQRInTerminal: false,
@@ -169,7 +183,10 @@ async function initWhatsAppBot() {
             keepAliveIntervalMs: 25000,
             retryRequestDelayMs: 500,
             maxRetries: 5
-        });
+        };
+        if (waVersion) socketConfig.version = waVersion;
+
+        sock = makeWASocket(socketConfig);
 
         sock.ev.on('creds.update', async () => {
             await saveCreds();
@@ -181,6 +198,7 @@ async function initWhatsAppBot() {
             const { connection, lastDisconnect, qr } = update;
 
             if (qr) {
+                consecutiveFailures = 0;
                 botState.status = 'SCAN_QR';
                 botState.qrRaw = qr;
                 try {
@@ -198,6 +216,7 @@ async function initWhatsAppBot() {
             }
 
             if (connection === 'open') {
+                consecutiveFailures = 0;
                 botState.status = 'CONNECTED';
                 botState.hasSavedSession = true;
                 botState.qrDataUrl = null;
@@ -230,14 +249,28 @@ async function initWhatsAppBot() {
                     botState.status = 'DISCONNECTED';
                     botState.lastError = 'Session replaced by another WhatsApp connection.';
                 } else {
-                    // Temporary disconnect, socket restart (e.g. 515 restartRequired), or network jitter
-                    botState.status = 'CONNECTING';
-                    const delay = isRestart ? 1000 : 4000;
-                    console.log(`[WHATSAPP BOT] Reconnecting in ${delay}ms...`);
-                    reconnectTimer = setTimeout(() => {
-                        isInitializing = false;
-                        initWhatsAppBot();
-                    }, delay);
+                    consecutiveFailures += 1;
+                    // If WhatsApp repeatedly rejects the session (e.g. code 405 / stale auth), clear stale session so a fresh QR is shown
+                    if (consecutiveFailures >= 3 && botState.hasSavedSession && (statusCode === 405 || statusCode === 401 || statusCode === 403)) {
+                        console.warn(`[WHATSAPP BOT] Repeated connection rejection (code: ${statusCode}). Clearing stale session to allow fresh QR pairing...`);
+                        consecutiveFailures = 0;
+                        botState.status = 'DISCONNECTED';
+                        botState.lastError = `Session rejected by WhatsApp (code ${statusCode}). Please scan QR code again.`;
+                        await clearSessionStorage();
+                        reconnectTimer = setTimeout(() => {
+                            isInitializing = false;
+                            initWhatsAppBot();
+                        }, 2000);
+                    } else {
+                        // Temporary disconnect, socket restart (e.g. 515 restartRequired), or network jitter
+                        botState.status = 'CONNECTING';
+                        const delay = isRestart ? 1000 : 4000;
+                        console.log(`[WHATSAPP BOT] Reconnecting in ${delay}ms...`);
+                        reconnectTimer = setTimeout(() => {
+                            isInitializing = false;
+                            initWhatsAppBot();
+                        }, delay);
+                    }
                 }
             }
         });
