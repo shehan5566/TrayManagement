@@ -1,0 +1,277 @@
+<!-- Christmas Snowfall & Festive Theme (Auto-enabled in December only, hidden in print) -->
+<style class="christmas-only">
+    /* Falling Snowflakes */
+    .xmas-snowflake {
+        position: fixed;
+        top: -20px;
+        color: #e0f2fe;
+        text-shadow: 0 0 4px rgba(255, 255, 255, 0.9), 0 0 8px rgba(186, 230, 253, 0.7);
+        pointer-events: none;
+        user-select: none;
+        z-index: 9998;
+        animation: xmas-snowfall linear forwards;
+        will-change: transform, opacity;
+    }
+
+    @keyframes xmas-snowfall {
+        0% {
+            transform: translateY(0) translateX(0) rotate(0deg);
+        }
+        50% {
+            transform: translateY(55vh) translateX(18px) rotate(180deg);
+        }
+        100% {
+            transform: translateY(112vh) translateX(-12px) rotate(360deg);
+        }
+    }
+
+    /* Animated Christmas Fairy Lights Strip along the top edge */
+    .xmas-lights-bar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 16px;
+        display: flex;
+        justify-content: space-around;
+        align-items: flex-start;
+        pointer-events: none;
+        z-index: 10001;
+        overflow: hidden;
+        padding: 0 6px;
+    }
+
+    .xmas-lights-bar::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 2px;
+        background: linear-gradient(90deg, #14532d, #166534, #14532d);
+        opacity: 0.85;
+    }
+
+    .xmas-bulb {
+        width: 8px;
+        height: 11px;
+        border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+        margin-top: 2px;
+        position: relative;
+        animation: xmas-twinkle 1.6s infinite alternate ease-in-out;
+    }
+
+    .xmas-bulb::before {
+        content: "";
+        position: absolute;
+        top: -2px;
+        left: 2px;
+        width: 4px;
+        height: 3px;
+        background: #334155;
+        border-radius: 1px;
+    }
+
+    .xmas-bulb.red {
+        background: #ef4444;
+        box-shadow: 0 2px 8px rgba(239, 68, 68, 0.9);
+        animation-delay: 0s;
+    }
+
+    .xmas-bulb.gold {
+        background: #facc15;
+        box-shadow: 0 2px 8px rgba(250, 204, 21, 0.9);
+        animation-delay: 0.4s;
+    }
+
+    .xmas-bulb.green {
+        background: #22c55e;
+        box-shadow: 0 2px 8px rgba(34, 197, 94, 0.9);
+        animation-delay: 0.8s;
+    }
+
+    .xmas-bulb.white {
+        background: #fef9c3;
+        box-shadow: 0 2px 8px rgba(254, 249, 195, 0.95);
+        animation-delay: 1.2s;
+    }
+
+    @keyframes xmas-twinkle {
+        0% { opacity: 0.45; transform: scale(0.92); }
+        100% { opacity: 1; transform: scale(1.08); }
+    }
+
+    /* Compact Dismissible Merry Christmas Banner */
+    .xmas-banner {
+        position: fixed;
+        bottom: 18px;
+        left: 18px;
+        z-index: 9999;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        background: linear-gradient(135deg, #14532d 0%, #166534 55%, #991b1b 100%);
+        color: #ffffff;
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1.5px solid #facc15;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+        animation: xmas-banner-in 0.5s ease-out;
+    }
+
+    .xmas-banner-close {
+        background: rgba(255, 255, 255, 0.18);
+        border: none;
+        color: #ffffff;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        font-size: 12px;
+        line-height: 1;
+        padding: 0;
+        transition: background 0.15s ease;
+    }
+
+    .xmas-banner-close:hover {
+        background: rgba(255, 255, 255, 0.32);
+    }
+
+    @keyframes xmas-banner-in {
+        from { opacity: 0; transform: translateY(16px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Subtle festive accent border on header */
+    body.xmas-season-active .top-header {
+        border-bottom: 2px solid #facc15;
+    }
+
+    @media (max-width: 768px) {
+        .xmas-banner {
+            bottom: 12px;
+            left: 12px;
+            font-size: 11.5px;
+            padding: 6px 12px;
+        }
+        .xmas-bulb {
+            width: 6px;
+            height: 9px;
+        }
+    }
+
+    /* Strictly hide all Christmas effects when printing or exporting PDFs */
+    @media print {
+        .xmas-snowflake,
+        .xmas-lights-bar,
+        .xmas-banner,
+        .christmas-only {
+            display: none !important;
+            visibility: hidden !important;
+        }
+    }
+</style>
+
+<script>
+    (function () {
+        // Skip on print/receipt pages to keep printing 100% clean
+        var path = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+        if (path.indexOf('/receipt') !== -1 || path.indexOf('/print') !== -1 || path.indexOf('/thermal') !== -1) {
+            return;
+        }
+
+        // Auto-enable only in December (Asia/Colombo timezone)
+        var monthStr = '';
+        try {
+            monthStr = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Colombo', month: 'numeric' }).format(new Date());
+        } catch (e) {
+            monthStr = String(new Date().getMonth() + 1);
+        }
+        if (monthStr !== '12') {
+            return;
+        }
+
+        document.body.classList.add('xmas-season-active');
+
+        // 1. Add Animated Christmas Fairy Lights along top edge
+        var lightsBar = document.createElement('div');
+        lightsBar.className = 'xmas-lights-bar christmas-only';
+        lightsBar.setAttribute('aria-hidden', 'true');
+        var bulbColors = ['red', 'gold', 'green', 'white'];
+        var isMobile = window.innerWidth <= 768;
+        var bulbCount = isMobile ? 16 : 32;
+        for (var i = 0; i < bulbCount; i++) {
+            var bulb = document.createElement('span');
+            bulb.className = 'xmas-bulb ' + bulbColors[i % bulbColors.length];
+            bulb.style.animationDelay = ((i % 4) * 0.35).toFixed(2) + 's';
+            lightsBar.appendChild(bulb);
+        }
+        document.body.appendChild(lightsBar);
+
+        // 2. Add Compact Dismissible Merry Christmas Banner
+        var bannerDismissed = false;
+        try {
+            bannerDismissed = sessionStorage.getItem('nelnaXmasBannerDismissed') === '1';
+        } catch (e) {}
+
+        if (!bannerDismissed) {
+            var banner = document.createElement('div');
+            banner.className = 'xmas-banner christmas-only';
+            banner.innerHTML = '<span>🎄 Merry Christmas &amp; Happy New Year! ❄️</span>';
+            var closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'xmas-banner-close';
+            closeBtn.setAttribute('aria-label', 'Close Christmas greeting');
+            closeBtn.innerHTML = '&times;';
+            closeBtn.onclick = function () {
+                banner.remove();
+                try { sessionStorage.setItem('nelnaXmasBannerDismissed', '1'); } catch (e) {}
+            };
+            banner.appendChild(closeBtn);
+            document.body.appendChild(banner);
+        }
+
+        // 3. Falling Snowfall Animation (respects tab visibility & mobile performance)
+        var snowChars = ['❄', '❅', '•'];
+        var activeFlakes = 0;
+        var maxFlakes = isMobile ? 18 : 38;
+        var spawnInterval = isMobile ? 550 : 320;
+
+        function createSnowflake() {
+            if (document.hidden || activeFlakes >= maxFlakes) return;
+            activeFlakes++;
+
+            var flake = document.createElement('div');
+            flake.className = 'xmas-snowflake christmas-only';
+            flake.setAttribute('aria-hidden', 'true');
+            flake.textContent = snowChars[Math.floor(Math.random() * snowChars.length)];
+
+            var size = isMobile ? (Math.random() * 8 + 8) : (Math.random() * 12 + 10);
+            var duration = Math.random() * 5 + 6; // 6s - 11s
+
+            flake.style.left = (Math.random() * 100) + 'vw';
+            flake.style.fontSize = size + 'px';
+            flake.style.opacity = (Math.random() * 0.55 + 0.35).toFixed(2);
+            flake.style.animationDuration = duration.toFixed(2) + 's';
+
+            document.body.appendChild(flake);
+
+            setTimeout(function () {
+                if (flake.parentNode) flake.parentNode.removeChild(flake);
+                activeFlakes = Math.max(0, activeFlakes - 1);
+            }, (duration + 0.5) * 1000);
+        }
+
+        // Initial gentle burst so snow is visible right away
+        for (var j = 0; j < (isMobile ? 5 : 10); j++) {
+            setTimeout(createSnowflake, j * 180);
+        }
+        setInterval(createSnowflake, spawnInterval);
+    })();
+</script>
