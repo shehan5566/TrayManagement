@@ -1,11 +1,11 @@
 <!-- Christmas Snowfall & Festive Theme (Auto-enabled in December only, hidden in print) -->
 <style class="christmas-only">
-    /* Falling Snowflakes */
+    /* Falling Snowflakes (Visible on both dark and white backgrounds) */
     .xmas-snowflake {
         position: fixed;
         top: -20px;
-        color: #e0f2fe;
-        text-shadow: 0 0 4px rgba(255, 255, 255, 0.9), 0 0 8px rgba(186, 230, 253, 0.7);
+        color: #38bdf8;
+        text-shadow: 0 1px 2px rgba(2, 132, 199, 0.35), 0 0 6px rgba(14, 165, 233, 0.3);
         pointer-events: none;
         user-select: none;
         z-index: 9998;
@@ -23,82 +23,6 @@
         100% {
             transform: translateY(112vh) translateX(-12px) rotate(360deg);
         }
-    }
-
-    /* Animated Christmas Fairy Lights Strip along the top edge */
-    .xmas-lights-bar {
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 16px;
-        display: flex;
-        justify-content: space-around;
-        align-items: flex-start;
-        pointer-events: none;
-        z-index: 10001;
-        overflow: hidden;
-        padding: 0 6px;
-    }
-
-    .xmas-lights-bar::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 2px;
-        background: linear-gradient(90deg, #14532d, #166534, #14532d);
-        opacity: 0.85;
-    }
-
-    .xmas-bulb {
-        width: 8px;
-        height: 11px;
-        border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
-        margin-top: 2px;
-        position: relative;
-        animation: xmas-twinkle 1.6s infinite alternate ease-in-out;
-    }
-
-    .xmas-bulb::before {
-        content: "";
-        position: absolute;
-        top: -2px;
-        left: 2px;
-        width: 4px;
-        height: 3px;
-        background: #334155;
-        border-radius: 1px;
-    }
-
-    .xmas-bulb.red {
-        background: #ef4444;
-        box-shadow: 0 2px 8px rgba(239, 68, 68, 0.9);
-        animation-delay: 0s;
-    }
-
-    .xmas-bulb.gold {
-        background: #facc15;
-        box-shadow: 0 2px 8px rgba(250, 204, 21, 0.9);
-        animation-delay: 0.4s;
-    }
-
-    .xmas-bulb.green {
-        background: #22c55e;
-        box-shadow: 0 2px 8px rgba(34, 197, 94, 0.9);
-        animation-delay: 0.8s;
-    }
-
-    .xmas-bulb.white {
-        background: #fef9c3;
-        box-shadow: 0 2px 8px rgba(254, 249, 195, 0.95);
-        animation-delay: 1.2s;
-    }
-
-    @keyframes xmas-twinkle {
-        0% { opacity: 0.45; transform: scale(0.92); }
-        100% { opacity: 1; transform: scale(1.08); }
     }
 
     /* Compact Dismissible Merry Christmas Banner */
@@ -148,11 +72,6 @@
         to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Subtle festive accent border on header */
-    body.xmas-season-active .top-header {
-        border-bottom: 2px solid #facc15;
-    }
-
     @media (max-width: 768px) {
         .xmas-banner {
             bottom: 12px;
@@ -160,16 +79,11 @@
             font-size: 11.5px;
             padding: 6px 12px;
         }
-        .xmas-bulb {
-            width: 6px;
-            height: 9px;
-        }
     }
 
     /* Strictly hide all Christmas effects when printing or exporting PDFs */
     @media print {
         .xmas-snowflake,
-        .xmas-lights-bar,
         .xmas-banner,
         .christmas-only {
             display: none !important;
@@ -198,23 +112,9 @@
         }
 
         document.body.classList.add('xmas-season-active');
-
-        // 1. Add Animated Christmas Fairy Lights along top edge
-        var lightsBar = document.createElement('div');
-        lightsBar.className = 'xmas-lights-bar christmas-only';
-        lightsBar.setAttribute('aria-hidden', 'true');
-        var bulbColors = ['red', 'gold', 'green', 'white'];
         var isMobile = window.innerWidth <= 768;
-        var bulbCount = isMobile ? 16 : 32;
-        for (var i = 0; i < bulbCount; i++) {
-            var bulb = document.createElement('span');
-            bulb.className = 'xmas-bulb ' + bulbColors[i % bulbColors.length];
-            bulb.style.animationDelay = ((i % 4) * 0.35).toFixed(2) + 's';
-            lightsBar.appendChild(bulb);
-        }
-        document.body.appendChild(lightsBar);
 
-        // 2. Add Compact Dismissible Merry Christmas Banner
+        // 1. Add Compact Dismissible Merry Christmas Banner
         var bannerDismissed = false;
         try {
             bannerDismissed = sessionStorage.getItem('nelnaXmasBannerDismissed') === '1';
@@ -237,8 +137,9 @@
             document.body.appendChild(banner);
         }
 
-        // 3. Falling Snowfall Animation (respects tab visibility & mobile performance)
+        // 2. Falling Snowfall Animation (respects tab visibility & mobile performance)
         var snowChars = ['❄', '❅', '•'];
+        var snowColors = ['#38bdf8', '#0284c7', '#60a5fa', '#7dd3fc'];
         var activeFlakes = 0;
         var maxFlakes = isMobile ? 18 : 38;
         var spawnInterval = isMobile ? 550 : 320;
@@ -257,7 +158,8 @@
 
             flake.style.left = (Math.random() * 100) + 'vw';
             flake.style.fontSize = size + 'px';
-            flake.style.opacity = (Math.random() * 0.55 + 0.35).toFixed(2);
+            flake.style.color = snowColors[Math.floor(Math.random() * snowColors.length)];
+            flake.style.opacity = (Math.random() * 0.45 + 0.5).toFixed(2);
             flake.style.animationDuration = duration.toFixed(2) + 's';
 
             document.body.appendChild(flake);

@@ -265,6 +265,7 @@ body {
         opacity: 0;
         transform: translateY(-6px);
     }
+
     to {
         opacity: 1;
         transform: translateY(0);
@@ -317,13 +318,16 @@ body {
 .loc-menu-list::-webkit-scrollbar {
     width: 6px;
 }
+
 .loc-menu-list::-webkit-scrollbar-track {
     background: transparent;
 }
+
 .loc-menu-list::-webkit-scrollbar-thumb {
     background: #cbd5e1;
     border-radius: 3px;
 }
+
 [data-theme="dark"] .loc-menu-list::-webkit-scrollbar-thumb {
     background: #475569;
 }
@@ -761,8 +765,8 @@ body {
 }
 
 /* Ensure main content padding-left is reserved whenever sidebar is collapsed or expand button is visible */
-.sidebar.collapsed ~ .main-wrapper main,
-.sidebar.collapsed + .main-wrapper main,
+.sidebar.collapsed~.main-wrapper main,
+.sidebar.collapsed+.main-wrapper main,
 .main-wrapper:has(#sidebarExpandBtn:not([style*="display: none"])) main {
     padding-left: 65px !important;
 }
@@ -1277,6 +1281,7 @@ textarea:focus,
     color: #ffffff !important;
     text-decoration: none;
 }
+
 .btn-action-sms {
     background-color: #0284c7;
     color: #ffffff !important;
@@ -1588,8 +1593,10 @@ tr:hover td {
     * {
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
-        font-style: normal !important; /* Disable italic fonts for sharp pin printing */
-        font-weight: normal !important; /* Disable bold fonts for clean pin printing */
+        font-style: normal !important;
+        /* Disable italic fonts for sharp pin printing */
+        font-weight: normal !important;
+        /* Disable bold fonts for clean pin printing */
     }
 
     /* Hide UI navigation, sidebars, footers, buttons, and popups */
@@ -1793,8 +1800,8 @@ tr:hover td {
         font-weight: normal !important;
     }
 
-    div[style*="margin: 18px 0;"] > div,
-    div[style*="margin: 18px 0"] > div {
+    div[style*="margin: 18px 0;"]>div,
+    div[style*="margin: 18px 0"]>div {
         display: flex !important;
         justify-content: space-between !important;
         align-items: center !important;
@@ -1856,7 +1863,8 @@ tr:hover td {
     }
 
     /* POS Thermal Printer Auto-Adaptation (80mm / 58mm POS Receipt Printers in Windows Print Dialog) */
-    @media print and (max-width: 4.5in), print and (max-width: 115mm) {
+    @media print and (max-width: 4.5in),
+    print and (max-width: 115mm) {
         @page {
             size: auto;
             margin: 2mm 0mm;
@@ -2208,7 +2216,7 @@ footer strong {
         align-items: stretch !important;
     }
 
-    .responsive-filter-form > div {
+    .responsive-filter-form>div {
         width: 100% !important;
     }
 
@@ -2308,7 +2316,7 @@ footer strong {
 table.dataTable tbody tr.selected,
 table.dataTable.display tbody tr.selected,
 table.dataTable.stripe tbody tr.selected,
-table.dataTable tbody > tr.selected,
+table.dataTable tbody>tr.selected,
 table tbody tr.selected {
     background-color: rgba(23, 78, 62, 0.12) !important;
     color: inherit !important;
@@ -2398,10 +2406,12 @@ table tbody tr.selected {
         transform: translate(-50%, -50%) scale(1) rotate(0deg);
         opacity: 1;
     }
+
     25% {
         transform: translate(-40%, -60%) scale(1.1) rotate(-15deg);
         opacity: 1;
     }
+
     100% {
         transform: translate(110px, -80px) scale(0.2) rotate(35deg);
         opacity: 0;
@@ -2437,10 +2447,12 @@ table tbody tr.selected {
         padding: 18px 14px !important;
         border-radius: 12px !important;
     }
+
     .receipt-details-table td {
         padding: 8px 6px !important;
         font-size: 13px !important;
     }
+
     .print-actions {
         padding: 0 10px;
         flex-wrap: wrap;
